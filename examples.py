@@ -1,12 +1,13 @@
 import torch
 
-# This computes the gradient vector (1st order derivatives) and the Hessian matrix (2nd order derivatives)
+# This computes the gradient vector (1st order partial derivatives) and the Hessian matrix (2nd order partial derivatives)
 # for the two-input OR function.
 # Arguments: the independent probabilities of the two inputs
 # You will notice that only the gradient vector changes when the PrInputs changes.
 # This can be seen as follows:
 # First, the probablistic algebraic expression of the OR function is: f(x,y) = x + y - x*y
 # Therefore, df/dx = 1-y and df/dy = 1-x; d2f/dx2 = d2f/dy2 = 0 and d2f/dxdy = d2f/dydx = -1
+
 def example1(PrInputs):
 
     NumInputs = 2
@@ -24,13 +25,19 @@ def example1(PrInputs):
 
     zerosx, zerosy = torch.where(LUTtoOne == 0)
 
+    # Compute the probabilistic LUT: replace 1s and 0s in the original LUT
+    # with Pr_x or Pr_y (depending on the column) and 1-Pr_x or 1-Pr_y (depending on the column) respectively
     PrLUTtoOne = torch.FloatTensor(params).repeat((LUTtoOne.shape[0],1))
     PrLUTtoOne[zerosx,zerosy] = 1 - PrLUTtoOne[zerosx,zerosy]
 
+    # Compute the net probability that the output is 1, by multiplying the probabilities in each row
+    # and summing them up
     PrOne = torch.prod(PrLUTtoOne,1).sum()
 
-    GradientVector = torch.autograd.grad(PrOne,params,create_graph=True)[0]  # first derivatives
+    # Compute the 1st order partial derivatives: df/dx and df/dy
+    GradientVector = torch.autograd.grad(PrOne,params,create_graph=True)[0]
 
+    # Compute the 2nd order partial derivatives: d2f/dx2, d2f/dy2, d2f/dxdy and d2f/dydx
     HessianMatrix = torch.zeros(NumInputs,NumInputs)
     for i in range(NumInputs):
         secondDerivatives = torch.autograd.grad(GradientVector[i],params,retain_graph=True)[0]
