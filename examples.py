@@ -5,7 +5,8 @@ import torch
 # Arguments: the independent probabilities of the two inputs
 # You will notice that only the gradient vector changes when the PrInputs changes.
 # This can be seen as follows:
-# First, the probablistic algebraic expression of the OR function is: f(x,y) = x + y - x*y
+# First, the probablistic algebraic expression of the OR function is:
+# f(x,y) = (1-x)*y + x*(1-y) + x*y = 1 - (1-x)*(1-y) = x + y - x*y
 # Therefore, df/dx = 1-y and df/dy = 1-x; d2f/dx2 = d2f/dy2 = 0 and d2f/dxdy = d2f/dydx = -1
 
 def example1(PrInputs):
@@ -18,7 +19,7 @@ def example1(PrInputs):
     params.data = PrInputs
     params.requires_grad = True
 
-    # LUT entries for the OR function that output 1
+    # LUT entries for the OR function that go to output 1
     LUTtoOne = torch.ones(3,NumInputs)
     LUTtoOne[0,0] = 0
     LUTtoOne[1,1] = 0
@@ -46,7 +47,7 @@ def example1(PrInputs):
     print('Gradient vector: \n',GradientVector.data)
     print('Hessian matrix: \n',HessianMatrix.data)
 
-Pr_x = 0.25
-Pr_y = 0.75
+Pr_x = 0.25  # Pr(x = 1)
+Pr_y = 0.75  # Pr(y = 1)
 PrInputs = torch.FloatTensor([Pr_x, Pr_y])
 example1(PrInputs)
