@@ -18,13 +18,13 @@ def example1(PrInputs):
     params.requires_grad = True
 
     # LUT entries for the OR function that output 1
-    LUTtoOne = torch.ones(3,2)
+    LUTtoOne = torch.ones(3,NumInputs)
     LUTtoOne[0,0] = 0
     LUTtoOne[1,1] = 0
 
     zerosx, zerosy = torch.where(LUTtoOne == 0)
 
-    PrLUTtoOne = torch.FloatTensor(params).repeat((3,1))
+    PrLUTtoOne = torch.FloatTensor(params).repeat((LUTtoOne.shape[0],1))
     PrLUTtoOne[zerosx,zerosy] = 1 - PrLUTtoOne[zerosx,zerosy]
 
     PrOne = torch.prod(PrLUTtoOne,1).sum()
