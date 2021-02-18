@@ -1,19 +1,45 @@
 import torch
 
-params = torch.FloatTensor([0.25,0.75])
-params.requires_grad = True
+# This computes the gradient vector (1st order derivatives) and the Hessian matrix (2nd order derivatives)
+# for the two-input OR function.
+# Arguments: the independent probabilities of the two inputs
+# You will notice that only the gradient vector changes when the PrInputs changes.
+# This can be seen as follows:
+# First, the probablistic algebraic expression of the OR function is: f(x,y) = x + y - x*y
+# Therefore, df/dx = 1-y and df/dy = 1-x; d2f/dx2 = d2f/dy2 = 0 and d2f/dxdy = d2f/dydx = -1
+def example1(PrInputs):
 
-LUTOne = torch.ones(3,2)
-LUTOne[0,0] = 0
-LUTOne[1,1] = 0
+    NumInputs = 2
 
-zerosx, zerosy = torch.where(LUTOne == 0)
+    assert PrInputs.shape[0] == NumInputs
 
-PrLUTOne = torch.FloatTensor(params).repeat((3,1))
-PrLUTOne[zerosx,zerosy] = 1 - PrLUTOne[zerosx,zerosy]
+    params = torch.zeros(NumInputs)
+    params.data = PrInputs
+    params.requires_grad = True
 
-PrOne = torch.prod(PrLUTOne,1).sum()
+    # LUT entries for the OR function that output 1
+    LUTtoOne = torch.ones(3,2)
+    LUTtoOne[0,0] = 0
+    LUTtoOne[1,1] = 0
 
-PrOne.backward()
+    zerosx, zerosy = torch.where(LUTtoOne == 0)
 
-print(params.grad)
+    PrLUTtoOne = torch.FloatTensor(params).repeat((3,1))
+    PrLUTtoOne[zerosx,zerosy] = 1 - PrLUTtoOne[zerosx,zerosy]
+
+    PrOne = torch.prod(PrLUTtoOne,1).sum()
+
+    GradientVector = torch.autograd.grad(PrOne,params,create_graph=True)[0]  # first derivatives
+
+    HessianMatrix = torch.zeros(NumInputs,NumInputs)
+    for i in range(NumInputs):
+        secondDerivatives = torch.autograd.grad(GradientVector[i],params,retain_graph=True)[0]
+        HessianMatrix[:,i] = secondDerivatives
+
+    print('Gradient vector: \n',GradientVector.data)
+    print('Hessian matrix: \n',HessianMatrix.data)
+
+Pr_x = 0.25
+Pr_y = 0.75
+PrInputs = torch.FloatTensor([Pr_x, Pr_y])
+example1(PrInputs)
