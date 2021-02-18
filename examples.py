@@ -33,7 +33,7 @@ def example1(PrInputs):
 
     # Compute the net probability that the output is 1, by multiplying the probabilities in each row
     # and summing them up
-    PrOne = torch.prod(PrLUTtoOne,1).sum()
+    PrOne = torch.prod(PrLUTtoOne,1).sum()  # value of Pr[f(x,y)=1]
 
     # Compute the 1st order partial derivatives: df/dx and df/dy
     GradientVector = torch.autograd.grad(PrOne,params,create_graph=True)[0]
@@ -44,10 +44,13 @@ def example1(PrInputs):
         secondDerivatives = torch.autograd.grad(GradientVector[i],params,retain_graph=True)[0]
         HessianMatrix[:,i] = secondDerivatives
 
+    print('LUT: \n',LUTtoOne)
+    print('Probablistic LUT: \n',PrLUTtoOne.data)
+    print('Value of f = ',PrOne.data)  # value of Pr[f(x,y)=1]
     print('Gradient vector: \n',GradientVector.data)
     print('Hessian matrix: \n',HessianMatrix.data)
 
-Pr_x = 0.25  # Pr(x = 1)
-Pr_y = 0.75  # Pr(y = 1)
+Pr_x = 0.5  # Pr(x = 1)
+Pr_y = 0.5  # Pr(y = 1)
 PrInputs = torch.FloatTensor([Pr_x, Pr_y])
 example1(PrInputs)
