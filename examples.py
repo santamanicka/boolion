@@ -1,4 +1,7 @@
 import torch
+from itertools import product
+import numpy as np
+from boolion import boolion
 
 # example1() computes the gradient vector (1st order partial derivatives) and the Hessian matrix (2nd order partial derivatives)
 # for the two-input OR function.
@@ -57,9 +60,6 @@ def example1():
 # example2() is the simplest example that shows how to use the boolion class to compute the output of a Boolean function.
 # It generates a random LUT for any number of input variables and then calls the boolion methods to compute the output.
 def example2():
-    from itertools import product
-    import numpy as np
-    from boolion import boolion
     numInputs = 4
     l = [[0,1] for i in range(numInputs)]
     fullLUT = np.array(list(product(*l)))
@@ -76,4 +76,82 @@ def example2():
     bool.computeFunctionValue(input)
     print('Function value of input that\'s known to map to 0:', bool.functionValue.item())
 
-example2()
+# example2()
+
+# example3() examines the derivatives of two NCF (nested canalyzing function) examples provided in
+# Table 1 of Y. Li et al. / Theoretical Computer Science 481 (2013) 24–36
+def example3():
+    numInputs = 3
+    l = [[0, 1] for i in range(numInputs)]
+    fullLUT = np.array(list(product(*l)))
+    allIndices = list(range(fullLUT.shape[0]))
+    indicesToZero = np.array([6]) - 1  # NCF example 3.5 of Table 1
+    indicesToOne = np.setdiff1d(allIndices, indicesToZero)
+    LUTtoOne = torch.tensor(fullLUT[indicesToOne, :])
+    print('LUT entries that go to 1: \n',LUTtoOne)
+    bool = boolion(LUTtoOne)
+    bool.decomposeFunction()
+    print('Derivatives : \n',bool.derivatives)
+
+    indicesToZero = np.array([1,2,4]) - 1  # NCF example 3.6 of Table 1
+    indicesToOne = np.setdiff1d(allIndices, indicesToZero)
+    LUTtoOne = torch.tensor(fullLUT[indicesToOne, :])
+    print('LUT entries that go to 1: \n', LUTtoOne)
+    bool = boolion(LUTtoOne)
+    bool.decomposeFunction()
+    print('Derivatives : \n', bool.derivatives)
+
+example3()
+
+# example4() examines the derivatives of an NCF polynomial with one layer and a core polynomial, and
+# a non-NCF polynomial
+def example4():
+    class BinaryVariable:
+        def __init__(self,value=0):
+            self.value = value
+        def __add__(self, other):
+            result = (self.value + other.value) % 2
+            result = BinaryVariable(result)
+            return (result)
+        def __mul__(self, other):
+            result = (self.value * other.value) % 2
+            result = BinaryVariable(result)
+            return (result)
+
+    # David's example:
+    # NCF polynomial with one layer and a core polynomial
+    # g = (x1 * x2 + x1 + x2 + 1) * (x3 + x4)
+    def computeBooleanFunction1(input):
+        bv = [BinaryVariable(value) for value in input]
+        r = ((bv[0] * bv[1]) + bv[0] + bv[1] + BinaryVariable(1)) * (bv[2] + bv[3])
+        return (r.value)
+
+    # David's example:
+    # nonNCF polynomial
+    # h = x1 * x2 * x3 + x2 * x3 * x4 + x2 * x3 + x1
+    def computeBooleanFunction2(input):
+        bv = [BinaryVariable(value) for value in input]
+        r = ((bv[0] * bv[1] * bv[2]) + (bv[1] * bv[2] * bv[3]) + (bv[1] * bv[2]) + bv[0])
+        return (r.value)
+
+    numInputs = 4
+    l = [[0, 1] for i in range(numInputs)]
+    fullLUT = np.array(list(product(*l)))
+
+    fullLUTOutputs = np.array(list(map(computeBooleanFunction1,fullLUT)))
+    indicesToOne = np.where(fullLUTOutputs==1)[0]
+    LUTtoOne = torch.tensor(fullLUT[indicesToOne, :])
+    print('LUT entries that go to 1: \n', LUTtoOne)
+    bool = boolion(LUTtoOne)
+    bool.decomposeFunction()
+    print('Derivatives : \n', bool.derivatives)
+
+    fullLUTOutputs = np.array(list(map(computeBooleanFunction2, fullLUT)))
+    indicesToOne = np.where(fullLUTOutputs == 1)[0]
+    LUTtoOne = torch.tensor(fullLUT[indicesToOne, :])
+    print('LUT entries that go to 1: \n', LUTtoOne)
+    bool = boolion(LUTtoOne)
+    bool.decomposeFunction()
+    print('Derivatives : \n', bool.derivatives)
+
+example4()
