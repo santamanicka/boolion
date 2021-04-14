@@ -3,6 +3,44 @@ from itertools import product
 import numpy as np
 from boolion import boolion
 
+# example0(_) computes the probability that the output is 1 given the probabilities that the inputs are 1.
+# It accepts 'PrInputs' as an argument consisting of a torch vector of the input probabilities.
+def example0(PrInputs):
+
+    NumInputs = PrInputs.shape[0]
+    NumLUTRowsToOne = 3  # the number of LUT rows that go to output 1 for the OR function
+
+    # LUT entries for the OR function that go to output 1
+    LUTtoOne = torch.ones(NumLUTRowsToOne,NumInputs)
+    LUTtoOne[0,0] = 0
+    LUTtoOne[1,1] = 0
+
+    # Compute the probabilistic LUT: replace 1s and 0s in the original LUT
+    # with PrInputs or 1-PrInputs depending on the LUT column and whether the valus is 1 or 0 respectively
+    # NOTE: there is an easier way to implement this; see boolion.computeFunctionValueProbabilistic()
+    PrLUTtoOne = torch.ones(LUTtoOne.shape)
+    for column in range(NumInputs):
+        onesidx = LUTtoOne[:,column] == 1
+        zerosidx = LUTtoOne[:,column] == 0
+        PrLUTtoOne[onesidx, column] = PrInputs[column]
+        PrLUTtoOne[zerosidx, column] = 1 - PrInputs[column]
+
+    # Compute the net probability that the output is 1, by multiplying the probabilities in each row
+    # and summing them up
+    PrOne = torch.prod(PrLUTtoOne,1).sum()  # value of Pr[f(x,y)=1]
+
+    # Compute the same using the boolion.computeFunctionValueProbabilistic() method
+    bool = boolion(LUTtoOne)  # creates the boolion object
+    input = PrInputs
+    PrOneBoolion = bool.computeFunctionValueProbabilistic(input)
+    return([PrOne,PrOneBoolion])
+
+Pr_x, Pr_y = 0.1, 0.2
+PrInputs = torch.FloatTensor([Pr_x, Pr_y])
+PrOne, PrOneBoolion = example0(PrInputs)
+print('Probability that the output is 1 = ', PrOne.item())
+print('Probability that the output is 1 compute by boolion = ', PrOneBoolion.item())
+
 # example1() computes the gradient vector (1st order partial derivatives) and the Hessian matrix (2nd order partial derivatives)
 # for the two-input OR function.
 # Arguments: the independent probabilities of the two inputs
@@ -68,12 +106,12 @@ def example2():
     LUTtoOne = torch.tensor(fullLUT[indicesToOne, :])  # subset of the LUT that goes to 1
     bool = boolion(LUTtoOne)  # creates the boolion object
     input = LUTtoOne[0,:]
-    bool.computeFunctionValue(input)  # computes the output for the given input
+    bool.computeFunctionValueTaylor(input)  # computes the output for the given input
     print('Function value of input that\'s known to map to 1:', bool.functionValue.item())
     indicesToZero = np.setdiff1d(allIndices,indicesToOne)
     LUTtoZero = torch.tensor(fullLUT[indicesToZero, :])  # subset of the LUT that goes to 0
     input = LUTtoZero[0, :]
-    bool.computeFunctionValue(input)
+    bool.computeFunctionValueTaylor(input)
     print('Function value of input that\'s known to map to 0:', bool.functionValue.item())
 
 # example2()
@@ -101,7 +139,7 @@ def example3():
     bool.decomposeFunction()
     print('Derivatives : \n', bool.derivatives)
 
-example3()
+# example3()
 
 # example4() examines the derivatives of an NCF polynomial with one layer and a core polynomial, and
 # a non-NCF polynomial
@@ -154,4 +192,50 @@ def example4():
     bool.decomposeFunction()
     print('Derivatives : \n', bool.derivatives)
 
-example4()
+# example4()
+
+def example5():
+    def computeOR(input):
+        r = input[0] + input[1] - (input[0] * input[1])
+        r = int(r)
+        return (r)
+
+    def computeAND(input):
+        r = (input[0] * input[1])
+        r = int(r)
+        return (r)
+
+    def computeXOR(input):
+        r = input[0] + input[1] - (2 * input[0] * input[1])
+        r = int(r)
+        return (r)
+
+    numInputs = 2
+    l = [[0, 1] for i in range(numInputs)]
+    fullLUT = np.array(list(product(*l)))
+
+    fullLUTOutputs = np.array(list(map(computeOR, fullLUT)))
+    indicesToOne = np.where(fullLUTOutputs == 1)[0]
+    LUTtoOne = torch.tensor(fullLUT[indicesToOne, :])
+    print('LUT entries that go to 1: \n', LUTtoOne)
+    bool = boolion(LUTtoOne)
+    bool.decomposeFunction()
+    print('Derivatives : \n', bool.derivatives)
+
+    fullLUTOutputs = np.array(list(map(computeAND, fullLUT)))
+    indicesToOne = np.where(fullLUTOutputs == 1)[0]
+    LUTtoOne = torch.tensor(fullLUT[indicesToOne, :])
+    print('LUT entries that go to 1: \n', LUTtoOne)
+    bool = boolion(LUTtoOne)
+    bool.decomposeFunction()
+    print('Derivatives : \n', bool.derivatives)
+
+    fullLUTOutputs = np.array(list(map(computeXOR, fullLUT)))
+    indicesToOne = np.where(fullLUTOutputs == 1)[0]
+    LUTtoOne = torch.tensor(fullLUT[indicesToOne, :])
+    print('LUT entries that go to 1: \n', LUTtoOne)
+    bool = boolion(LUTtoOne)
+    bool.decomposeFunction()
+    print('Derivatives : \n', bool.derivatives)
+
+# example5()

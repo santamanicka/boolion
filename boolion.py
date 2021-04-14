@@ -50,7 +50,7 @@ class boolion():
 
     # Puts together the Taylor terms (product of input offsets from the hypercube center and the derivatives) and sums them up to
     # compute the final output of the function
-    def computeFunctionValue(self,input):
+    def computeFunctionValueTaylor(self,input):
         self.decomposeFunction()
         self.inputVariableValues = input - 0.5
         self.inputVariableOffsets = dict()  # all possible combinations of input offsets from the center of the unit hypercube
@@ -63,3 +63,14 @@ class boolion():
         for order in range(1, self.NumInputs + 1):  # higher order Taylor terms
             self.functionValue += (self.derivatives[order] * self.inputVariableOffsets[order]).sum()
 
+    def computeFunctionValueProbabilistic(self, PrInputs):
+        zerosx, zerosy = torch.where(self.LUTtoOne == 0)
+        # Compute the probabilistic LUT: replace 1s and 0s in the original LUT
+        # with Pr_x or Pr_y (depending on the column) and 1-Pr_x or 1-Pr_y (depending on the column) respectively
+        # NOTE: the PrLUTtoOne defined below is local, whereas self.PrLUTtoOne is the one used by the Taylor calculations
+        PrLUTtoOne = torch.FloatTensor(PrInputs).repeat((self.LUTtoOne.shape[0], 1))
+        PrLUTtoOne[zerosx, zerosy] = 1 - PrLUTtoOne[zerosx, zerosy]
+        # Compute the net probability that the output is 1, by multiplying the probabilities in each row
+        # and summing them up
+        PrOne = torch.prod(PrLUTtoOne, 1).sum()  # value of Pr[f(x,y)=1]
+        return(PrOne)
