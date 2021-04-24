@@ -3,43 +3,66 @@ from itertools import product
 import numpy as np
 from boolion import boolion
 
-# example0(_) computes the probability that the output is 1 given the probabilities that the inputs are 1.
-# It accepts 'PrInputs' as an argument consisting of a torch vector of the input probabilities.
-def example0(PrInputs):
+# example0() computes the probability that the output is 1 given the probabilities that the inputs are 1
+# both 'manually' and using the boolion.computeFunctionValueProbabilistic()
+def example0():
+    # 'PrInputs' is a torch vector of the input probabilities.
+    # PrInputs for 2-input gates
+    Pr_x1, Pr_y1 = 0.1, 0.2  # sample PrInput 1
+    Pr_x2, Pr_y2 = 0.4, 0.7  # sample PrInput 2
+    PrInputs = torch.FloatTensor([[Pr_x1, Pr_y1],[Pr_x2, Pr_y2]]).view(2,1,-1)  # required shape: (NumSamples,1,NumInputs)
+    ## PrInputs = torch.FloatTensor([[Pr_x1, Pr_y1]]).view(1,1,-1)
 
-    NumInputs = PrInputs.shape[0]
-    NumLUTRowsToOne = 3  # the number of LUT rows that go to output 1 for the OR function
+    # # PrInputs for 1-input gates
+    # Pr_x1 = 0.1  # sample PrInput 1
+    # Pr_x2 = 0.4  # sample PrInput 2
+    # PrInputs = torch.FloatTensor([[Pr_x1],[Pr_x2]]).view(2,1,-1)  # required shape: (NumSamples,1,NumInputs)
 
-    # LUT entries for the OR function that go to output 1
+    NumSamples = PrInputs.shape[0]
+    NumInputs = PrInputs.shape[2]
+
+    # # LUT entries for the OR function that go to output 1
+    # NumLUTRowsToOne = 3  # the number of LUT rows that go to output 1 for the OR function
+    # LUTtoOne = torch.ones(NumLUTRowsToOne,NumInputs)
+    # LUTtoOne[0,0] = 0
+    # LUTtoOne[1,1] = 0
+
+    # # LUT entries for the AND function that go to output 1
+    # NumLUTRowsToOne = 1  # the number of LUT rows that go to output 1 for the OR function
+    # LUTtoOne = torch.ones(NumLUTRowsToOne,NumInputs)
+
+    # LUT entries for the XOR function that go to output 1
+    NumLUTRowsToOne = 2  # the number of LUT rows that go to output 1 for the OR function
     LUTtoOne = torch.ones(NumLUTRowsToOne,NumInputs)
     LUTtoOne[0,0] = 0
     LUTtoOne[1,1] = 0
 
+    # # LUT entries for the NOT function that go to output 1
+    # NumLUTRowsToOne = 1  # the number of LUT rows that go to output 1 for the OR function
+    # LUTtoOne = torch.ones(NumLUTRowsToOne,NumInputs)
+    # LUTtoOne[0] = 0
+
     # Compute the probabilistic LUT: replace 1s and 0s in the original LUT
     # with PrInputs or 1-PrInputs depending on the LUT column and whether the valus is 1 or 0 respectively
     # NOTE: there is an easier way to implement this; see boolion.computeFunctionValueProbabilistic()
-    PrLUTtoOne = torch.ones(LUTtoOne.shape)
+    PrLUTtoOne = torch.ones(NumSamples,*LUTtoOne.shape)
     for column in range(NumInputs):
-        onesidx = LUTtoOne[:,column] == 1
-        zerosidx = LUTtoOne[:,column] == 0
-        PrLUTtoOne[onesidx, column] = PrInputs[column]
-        PrLUTtoOne[zerosidx, column] = 1 - PrInputs[column]
+        onesidx = LUTtoOne[:, column] == 1
+        zerosidx = LUTtoOne[:, column] == 0
+        PrLUTtoOne[:, onesidx, column] = PrInputs[:,0,column].unsqueeze(1)
+        PrLUTtoOne[:, zerosidx, column] = 1 - PrInputs[:,0,column].unsqueeze(1)
 
     # Compute the net probability that the output is 1, by multiplying the probabilities in each row
     # and summing them up
-    PrOne = torch.prod(PrLUTtoOne,1).sum()  # value of Pr[f(x,y)=1]
+    PrOne = torch.prod(PrLUTtoOne,2).sum(1)  # value of Pr[f(x,y)=1]
 
     # Compute the same using the boolion.computeFunctionValueProbabilistic() method
     bool = boolion(LUTtoOne)  # creates the boolion object
     input = PrInputs
     PrOneBoolion = bool.computeFunctionValueProbabilistic(input)
-    return([PrOne,PrOneBoolion])
 
-Pr_x, Pr_y = 0.1, 0.2
-PrInputs = torch.FloatTensor([Pr_x, Pr_y])
-PrOne, PrOneBoolion = example0(PrInputs)
-print('Probability that the output is 1 = ', PrOne.item())
-print('Probability that the output is 1 compute by boolion = ', PrOneBoolion.item())
+    print('Probability that the output is 1 computed \'manually\' = ', PrOne)
+    print('Probability that the output is 1 computed by boolion = ', PrOneBoolion)
 
 # example1() computes the gradient vector (1st order partial derivatives) and the Hessian matrix (2nd order partial derivatives)
 # for the two-input OR function.
@@ -49,7 +72,6 @@ print('Probability that the output is 1 compute by boolion = ', PrOneBoolion.ite
 # First, the probablistic algebraic expression of the OR function is:
 # f(x,y) = (1-x)*y + x*(1-y) + x*y = 1 - (1-x)*(1-y) = x + y - x*y
 # Therefore, df/dx = 1-y and df/dy = 1-x; d2f/dx2 = d2f/dy2 = 0 and d2f/dxdy = d2f/dydx = -1
-
 def example1():
 
     Pr_x = 0.5  # Pr(x = 1)
@@ -78,10 +100,10 @@ def example1():
     # and summing them up
     PrOne = torch.prod(PrLUTtoOne,1).sum()  # value of Pr[f(x,y)=1]
 
-    # Compute the 1st order partial derivatives: df/dx and df/dy
+    # Compute the 1st order partial derivatives using autograd of pytorch: df/dx and df/dy
     GradientVector = torch.autograd.grad(PrOne,params,create_graph=True)[0]
 
-    # Compute the 2nd order partial derivatives: d2f/dx2, d2f/dy2, d2f/dxdy and d2f/dydx
+    # Compute the 2nd order partial derivatives using autograd of pytorch: d2f/dx2, d2f/dy2, d2f/dxdy and d2f/dydx
     HessianMatrix = torch.zeros(NumInputs,NumInputs)
     for i in range(NumInputs):
         secondDerivatives = torch.autograd.grad(GradientVector[i],params,create_graph=False,retain_graph=True)[0]
@@ -98,23 +120,55 @@ def example1():
 # example2() is the simplest example that shows how to use the boolion class to compute the output of a Boolean function.
 # It generates a random LUT for any number of input variables and then calls the boolion methods to compute the output.
 def example2():
-    numInputs = 4
+    numInputs = 2
     l = [[0,1] for i in range(numInputs)]
     fullLUT = np.array(list(product(*l)))
     allIndices = list(range(fullLUT.shape[0]))
-    indicesToOne = np.random.choice(allIndices,5,replace=False)  # maps an arbitrary set of 5 LUT rows to 1
+    r = np.random.choice(range(1,len(allIndices)))
+    indicesToOne = np.random.choice(allIndices,r,replace=False)  # maps an arbitrary set of r LUT rows to 1
     LUTtoOne = torch.tensor(fullLUT[indicesToOne, :])  # subset of the LUT that goes to 1
     bool = boolion(LUTtoOne)  # creates the boolion object
-    input = LUTtoOne[0,:]
+    idx = np.random.choice(range(LUTtoOne.shape[0]),1)[0]  # chooses a random input that goes to 1
+    input = LUTtoOne[idx,:]
     bool.computeFunctionValueTaylor(input)  # computes the output for the given input
     print('Function value of input that\'s known to map to 1:', bool.functionValue.item())
     indicesToZero = np.setdiff1d(allIndices,indicesToOne)
     LUTtoZero = torch.tensor(fullLUT[indicesToZero, :])  # subset of the LUT that goes to 0
-    input = LUTtoZero[0, :]
+    idx = np.random.choice(range(LUTtoZero.shape[0]),1)[0]  # chooses a random input that goes to 0
+    input = LUTtoZero[idx, :]
     bool.computeFunctionValueTaylor(input)
     print('Function value of input that\'s known to map to 0:', bool.functionValue.item())
 
-# example2()
+example2()
+
+# An example that demonstrates how to handle tautology and contradiction
+def example2a():
+    numInputs = 2
+    l = [[0,1] for i in range(numInputs)]
+    fullLUT = np.array(list(product(*l)))
+
+    # Tautology function
+    allIndices = list(range(fullLUT.shape[0]))
+    indicesToOne = allIndices  # tautology
+    LUTtoOne = torch.tensor(fullLUT[indicesToOne, :])  # the full LUT that goes to 1
+    bool = boolion(LUTtoOne)  # creates the boolion object
+    idx = np.random.choice(range(LUTtoOne.shape[0]),1)[0]  # chooses a random input that goes to 1
+    input = LUTtoOne[idx,:]
+    bool.computeFunctionValueTaylor(input)  # computes the output for the given input
+    # since the LUT consists of entries going to one, the computed function value represents Pr[f=1]
+    output = bool.functionValue.item()
+    print('Function value of input that\'s known to map to 1:', output)
+
+    indicesToZero = allIndices  # contradiction
+    LUTtoZero = torch.tensor(fullLUT[indicesToZero, :])  # the full LUT that goes to 0
+    idx = np.random.choice(range(LUTtoZero.shape[0]),1)[0]  # chooses a random input that goes to 0
+    input = LUTtoZero[idx, :]
+    bool.computeFunctionValueTaylor(input)
+    # since the LUT consists of entries going to zero, the computed function value represents Pr[f=0]
+    output = 1 - bool.functionValue.item()
+    print('Function value of input that\'s known to map to 0:', output)
+
+# example2a()
 
 # example3() examines the derivatives of two NCF (nested canalyzing function) examples provided in
 # Table 1 of Y. Li et al. / Theoretical Computer Science 481 (2013) 24–36

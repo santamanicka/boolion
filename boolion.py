@@ -1,5 +1,5 @@
 import torch
-import numpy as np
+from itertools import product
 from itertools import combinations as comb
 
 # This class provides methods for decomposing a Boolean function using the Taylor series and
@@ -10,46 +10,51 @@ class boolion():
     def __init__(self,LUTtoOne):
         self.LUTtoOne = LUTtoOne  # the subset of LUT rows that go to 1
         self.NumInputs = LUTtoOne.shape[1]  # number of columns of the LUT
-        PrInputs = torch.FloatTensor([0.5] * self.NumInputs)  # uniform input distribution implies Pr of every input is 0.5
-        self.params = torch.zeros(self.NumInputs)
-        self.params.data = PrInputs
-        self.params.requires_grad = True
-        # Compute the probabilistic LUT: replace 1s and 0s in the original LUT
-        # with Pr_x or Pr_y (depending on the column) and 1-Pr_x or 1-Pr_y (depending on the column) respectively
-        self.PrLUTtoOne = torch.FloatTensor(self.params).repeat((LUTtoOne.shape[0], 1))
-        # Although the below two lines will not change the contents of PrLUTtoOne for PrInputs=[0.5]^n, they are necessary
-        # for the correct calculations of gradients and the output.
-        zerosx, zerosy = torch.where(LUTtoOne == 0)  # the indices of the LUT rows containing a 0
-        self.PrLUTtoOne[zerosx, zerosy] = 1 - self.PrLUTtoOne[zerosx, zerosy]  # replaces Pr_x and Pr_y with 1-Pr_x and 1-Pr_y respectively
+        self.zerosx, self.zerosy = torch.where(LUTtoOne == 0)  # the indices of the LUT rows containing a 0
         # create all possible input combinations of orders 1 through NumInputs
         inputVariablesList = list(range(self.NumInputs))
         self.inputIndexCombinations = dict()
         for order in range(1, self.NumInputs + 1):
-            self.inputIndexCombinations[order] = np.array(list(comb(inputVariablesList, order)))
+            self.inputIndexCombinations[order] = torch.tensor(list(comb(inputVariablesList, order)))
         self.OutputBias = LUTtoOne.shape[0] / pow(2,self.NumInputs)
+        self.PartitionIndices = []
+        for k in torch.arange(1,self.NumInputs+1,1):  # the indices of the point-pairs at which the function values in the finite difference are computed
+            indices = torch.arange(2**k)
+            self.PartitionIndices.append(torch.split(indices,2))
+        # print(self.computeDerivative(self.inputIndexCombinations[1][0]))
+        self.decomposeFunction()
 
-    # Computes all the derivatives of f w.r.t all n input variables up to order n
+    # finite difference method for computing the differential of f with respect to the variables
+    def computeDerivative(self,variables):
+        order = len(variables)
+        NumSamples = 2**order
+        PrInputs = torch.ones(NumSamples,1,self.NumInputs) * 0.5
+        l = [[0, 1] for i in range(order)]
+        finiteDiffEvalPoints = torch.tensor(list(product(*l)),dtype=torch.float32)  # the point-pairs at which the function values in the finite difference are computed
+        PrInputs[:,0,variables] = finiteDiffEvalPoints
+        functionValues = self.computeFunctionValueProbabilistic(PrInputs)  # the function-value-pairs comprising the finite difference
+        for ord in torch.arange(order,0,-1):
+            finiteDifferences = torch.zeros(len(self.PartitionIndices[ord-1]))
+            for i in range(len(self.PartitionIndices[ord-1])):
+                indexPair = self.PartitionIndices[ord-1][i]
+                finiteDifference = functionValues[indexPair[1]] - functionValues[indexPair[0]]
+                finiteDifferences[i] = finiteDifference
+            functionValues = finiteDifferences.detach()
+        derivative = torch.tensor([functionValues[0]])
+        return(derivative)
+
+    # Computes the Taylor decomposition
     def decomposeFunction(self):
-        PrOne = torch.prod(self.PrLUTtoOne, 1).sum()  # value of Pr[f(x,y)=1]
-        GradientVector = torch.autograd.grad(PrOne, self.params, create_graph=True)[0]
         self.derivatives = dict()
-        self.derivatives[1] = GradientVector
-        for order in range(2,self.NumInputs+1):
+        # Computes all the derivatives of f w.r.t all combinations of input variables up to order n
+        for order in range(1,self.NumInputs+1):
             self.derivatives[order] = torch.tensor([])
-            for higherOrderCombo in self.inputIndexCombinations[order]:
-                for lowerOrderComboIndex in range(len(self.inputIndexCombinations[order-1])):
-                    lowerOrderCombo = self.inputIndexCombinations[order-1][lowerOrderComboIndex]
-                    if np.all(higherOrderCombo[:(order-1)] == lowerOrderCombo):
-                        derivativeToDifferentiate = self.derivatives[order-1][lowerOrderComboIndex]
-                        inputToDifferentiateWith = higherOrderCombo[-1]
-                        derivative = torch.autograd.grad(derivativeToDifferentiate, self.params, create_graph=True, retain_graph=True, allow_unused=True)[0]
-                        derivative = derivative[inputToDifferentiateWith].reshape(1,)
-                        self.derivatives[order] = torch.cat((self.derivatives[order],derivative))
-        for order in range(1, self.NumInputs + 1):
-            self.derivatives[order] = self.derivatives[order].data
+            for variables in self.inputIndexCombinations[order]:
+                derivative = self.computeDerivative(variables)
+                self.derivatives[order] = torch.cat((self.derivatives[order], derivative))
 
-    # Puts together the Taylor terms (product of input offsets from the hypercube center and the derivatives) and sums them up to
-    # compute the final output of the function
+    # Puts together the Taylor terms (product of input offsets from the hypercube center and the derivatives) and
+    # sums them up to compute the final output of the function
     def computeFunctionValueTaylor(self,input):
         self.decomposeFunction()
         self.inputVariableValues = input - 0.5
@@ -63,14 +68,14 @@ class boolion():
         for order in range(1, self.NumInputs + 1):  # higher order Taylor terms
             self.functionValue += (self.derivatives[order] * self.inputVariableOffsets[order]).sum()
 
-    def computeFunctionValueProbabilistic(self, PrInputs):
-        zerosx, zerosy = torch.where(self.LUTtoOne == 0)
+    def computeFunctionValueProbabilistic(self, PrInputs):  # required shape of PrInputs = (NumSamples,1,NumInputs)
         # Compute the probabilistic LUT: replace 1s and 0s in the original LUT
         # with Pr_x or Pr_y (depending on the column) and 1-Pr_x or 1-Pr_y (depending on the column) respectively
-        # NOTE: the PrLUTtoOne defined below is local, whereas self.PrLUTtoOne is the one used by the Taylor calculations
-        PrLUTtoOne = torch.FloatTensor(PrInputs).repeat((self.LUTtoOne.shape[0], 1))
-        PrLUTtoOne[zerosx, zerosy] = 1 - PrLUTtoOne[zerosx, zerosy]
+        # NOTE: the PrLUTtoOne defined below is local, whereas self.PrLUTtoOne is the one used by the Taylor calculations,
+        # which is defined with a fixed PrInputs representing uniform distribution of inputs.
+        PrLUTtoOne = torch.FloatTensor(PrInputs).repeat((1, self.LUTtoOne.shape[0], 1))
+        PrLUTtoOne[:, self.zerosx, self.zerosy] = 1 - PrLUTtoOne[:, self.zerosx, self.zerosy]
         # Compute the net probability that the output is 1, by multiplying the probabilities in each row
         # and summing them up
-        PrOne = torch.prod(PrLUTtoOne, 1).sum()  # value of Pr[f(x,y)=1]
-        return(PrOne)
+        PrOne = torch.prod(PrLUTtoOne, 2).sum(1)  # value of Pr[f(x,y)=1]
+        return(PrOne)  # shape = (NumSamples)
