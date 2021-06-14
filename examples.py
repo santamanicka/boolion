@@ -57,12 +57,15 @@ def example0():
     PrOne = torch.prod(PrLUTtoOne,2).sum(1)  # value of Pr[f(x,y)=1]
 
     # Compute the same using the boolion.computeFunctionValueProbabilistic() method
-    bool = boolion(LUTtoOne)  # creates the boolion object
+    bool = boolion()  # creates the boolion object
+    bool.loadLUT(LUTtoOne)
     input = PrInputs
     PrOneBoolion = bool.computeFunctionValueProbabilistic(input)
 
     print('Probability that the output is 1 computed \'manually\' = ', PrOne)
     print('Probability that the output is 1 computed by boolion = ', PrOneBoolion)
+
+# example0()
 
 # example1() computes the gradient vector (1st order partial derivatives) and the Hessian matrix (2nd order partial derivatives)
 # for the two-input OR function.
@@ -127,7 +130,9 @@ def example2():
     r = np.random.choice(range(1,len(allIndices)))
     indicesToOne = np.random.choice(allIndices,r,replace=False)  # maps an arbitrary set of r LUT rows to 1
     LUTtoOne = torch.tensor(fullLUT[indicesToOne, :])  # subset of the LUT that goes to 1
-    bool = boolion(LUTtoOne)  # creates the boolion object
+    bool = boolion()  # creates the boolion object
+    bool.loadLUT(LUTtoOne)
+    bool.decomposeFunction()
     idx = np.random.choice(range(LUTtoOne.shape[0]),1)[0]  # chooses a random input that goes to 1
     input = LUTtoOne[idx,:]
     bool.computeFunctionValueTaylor(input)  # computes the output for the given input
@@ -139,7 +144,7 @@ def example2():
     bool.computeFunctionValueTaylor(input)
     print('Function value of input that\'s known to map to 0:', bool.functionValue.item())
 
-example2()
+# example2()
 
 # An example that demonstrates how to handle tautology and contradiction
 def example2a():
@@ -151,7 +156,9 @@ def example2a():
     allIndices = list(range(fullLUT.shape[0]))
     indicesToOne = allIndices  # tautology
     LUTtoOne = torch.tensor(fullLUT[indicesToOne, :])  # the full LUT that goes to 1
-    bool = boolion(LUTtoOne)  # creates the boolion object
+    bool = boolion()  # creates the boolion object
+    bool.loadLUT(LUTtoOne)
+    bool.decomposeFunction()
     idx = np.random.choice(range(LUTtoOne.shape[0]),1)[0]  # chooses a random input that goes to 1
     input = LUTtoOne[idx,:]
     bool.computeFunctionValueTaylor(input)  # computes the output for the given input
@@ -181,7 +188,8 @@ def example3():
     indicesToOne = np.setdiff1d(allIndices, indicesToZero)
     LUTtoOne = torch.tensor(fullLUT[indicesToOne, :])
     print('LUT entries that go to 1: \n',LUTtoOne)
-    bool = boolion(LUTtoOne)
+    bool = boolion()
+    bool.loadLUT(LUTtoOne)
     bool.decomposeFunction()
     print('Derivatives : \n',bool.derivatives)
 
@@ -189,7 +197,8 @@ def example3():
     indicesToOne = np.setdiff1d(allIndices, indicesToZero)
     LUTtoOne = torch.tensor(fullLUT[indicesToOne, :])
     print('LUT entries that go to 1: \n', LUTtoOne)
-    bool = boolion(LUTtoOne)
+    bool = boolion()
+    bool.loadLUT(LUTtoOne)
     bool.decomposeFunction()
     print('Derivatives : \n', bool.derivatives)
 
@@ -234,7 +243,8 @@ def example4():
     indicesToOne = np.where(fullLUTOutputs==1)[0]
     LUTtoOne = torch.tensor(fullLUT[indicesToOne, :])
     print('LUT entries that go to 1: \n', LUTtoOne)
-    bool = boolion(LUTtoOne)
+    bool = boolion()
+    bool.loadLUT(LUTtoOne)
     bool.decomposeFunction()
     print('Derivatives : \n', bool.derivatives)
 
@@ -242,7 +252,8 @@ def example4():
     indicesToOne = np.where(fullLUTOutputs == 1)[0]
     LUTtoOne = torch.tensor(fullLUT[indicesToOne, :])
     print('LUT entries that go to 1: \n', LUTtoOne)
-    bool = boolion(LUTtoOne)
+    bool = boolion()
+    bool.loadLUT(LUTtoOne)
     bool.decomposeFunction()
     print('Derivatives : \n', bool.derivatives)
 
@@ -272,7 +283,8 @@ def example5():
     indicesToOne = np.where(fullLUTOutputs == 1)[0]
     LUTtoOne = torch.tensor(fullLUT[indicesToOne, :])
     print('LUT entries that go to 1: \n', LUTtoOne)
-    bool = boolion(LUTtoOne)
+    bool = boolion()
+    bool.loadLUT(LUTtoOne)
     bool.decomposeFunction()
     print('Derivatives : \n', bool.derivatives)
 
@@ -280,7 +292,8 @@ def example5():
     indicesToOne = np.where(fullLUTOutputs == 1)[0]
     LUTtoOne = torch.tensor(fullLUT[indicesToOne, :])
     print('LUT entries that go to 1: \n', LUTtoOne)
-    bool = boolion(LUTtoOne)
+    bool = boolion()
+    bool.loadLUT(LUTtoOne)
     bool.decomposeFunction()
     print('Derivatives : \n', bool.derivatives)
 
@@ -288,8 +301,31 @@ def example5():
     indicesToOne = np.where(fullLUTOutputs == 1)[0]
     LUTtoOne = torch.tensor(fullLUT[indicesToOne, :])
     print('LUT entries that go to 1: \n', LUTtoOne)
-    bool = boolion(LUTtoOne)
+    bool = boolion()
+    bool.loadLUT(LUTtoOne)
     bool.decomposeFunction()
     print('Derivatives : \n', bool.derivatives)
 
 # example5()
+
+# example6() is the simplest example explaining how to use boolionnet; this one explains how to define a boolionnet object for
+# the Apoptosis network and compute its states up to any degree of approximation.
+def example6():
+    import os
+    import random as rnd
+    import load_database11 as db
+    from boolionnet import boolionnet
+    rulesFolder = "update_rules_cell_collective/"
+    rulesFiles = sorted(os.listdir(rulesFolder))
+    FileNumber = 0  # this is the Apoptosis network
+    (F, I, deg, var, constants) = db.text_to_BN(rulesFolder,rulesFiles[FileNumber])
+    derivativesFolder = rulesFolder[:-1] + '_derivatives/'
+    derivativesFiles = sorted(os.listdir(derivativesFolder))
+    bn = boolionnet(inputsList=I,functionsList=F,derivativesFile=derivativesFolder+derivativesFiles[FileNumber])
+    bn.currentState = torch.tensor([rnd.randint(0,1) for i in range(bn.n)])
+    print("Initial state = ", bn.currentState)
+    bn.update(approxUpto = 1)  # approxUpto is the order of approximation (>=1 and <=n)
+    # bn.update()  # approxUpto = 'default' means no approximation
+    print("Next state = ", bn.currentState)
+
+example6()

@@ -1,28 +1,37 @@
+# Implementation of the boolion function
+
 import torch
 from itertools import product
 from itertools import combinations as comb
+
+# Possible performance improvements:
+# 1) Rather than treat output bias separately make it a 0th order term in the derivatives dictionary
 
 # This class provides methods for decomposing a Boolean function using the Taylor series and
 # using the series to compute the value of the function for a given input that can assume any value in [0,1]^n
 
 class boolion():
 
-    def __init__(self,LUTtoOne):
-        self.LUTtoOne = LUTtoOne  # the subset of LUT rows that go to 1
-        self.NumInputs = LUTtoOne.shape[1]  # number of columns of the LUT
-        self.zerosx, self.zerosy = torch.where(LUTtoOne == 0)  # the indices of the LUT rows containing a 0
-        # create all possible input combinations of orders 1 through NumInputs
-        inputVariablesList = list(range(self.NumInputs))
-        self.inputIndexCombinations = dict()
-        for order in range(1, self.NumInputs + 1):
-            self.inputIndexCombinations[order] = torch.tensor(list(comb(inputVariablesList, order)))
-        self.OutputBias = LUTtoOne.shape[0] / pow(2,self.NumInputs)
-        self.PartitionIndices = []
-        for k in torch.arange(1,self.NumInputs+1,1):  # the indices of the point-pairs at which the function values in the finite difference are computed
-            indices = torch.arange(2**k)
-            self.PartitionIndices.append(torch.split(indices,2))
-        # print(self.computeDerivative(self.inputIndexCombinations[1][0]))
-        self.decomposeFunction()
+    def __init__(self):
+        pass
+
+    # Loads LUT
+    def loadLUT(self,LUTtoOne=torch.tensor([])):
+        if len(LUTtoOne) == 0:
+            raise Exception('LUT cannot be empty')
+        else:
+            self.LUTtoOne = LUTtoOne  # the subset of LUT rows that go to 1
+            self.NumInputs = LUTtoOne.shape[1]  # number of columns of the LUT
+            self.zerosx, self.zerosy = torch.where(LUTtoOne == 0)  # the indices of the LUT rows containing a 0
+            self.OutputBias = LUTtoOne.shape[0] / pow(2,self.NumInputs)
+
+    # Loads externally computed derivatives
+    def loadDerivatives(self,derivatives=dict(),outputs=[]):
+        if (derivatives == {}) or (outputs == []):
+            raise Exception('Derivatives dictionary and outputs list cannot be empty')
+        else:
+            self.derivatives = derivatives  # must be a dictionary
+            self.NumInputs = len(derivatives)
 
     # finite difference method for computing the differential of f with respect to the variables
     def computeDerivative(self,variables):
@@ -43,8 +52,21 @@ class boolion():
         derivative = torch.tensor([functionValues[0]])
         return(derivative)
 
+    # Creates all possible input combinations of orders 1 through NumInputs
+    def generateInputCombinations(self):
+        inputVariablesList = list(range(self.NumInputs))
+        self.inputIndexCombinations = dict()
+        for order in range(1, self.NumInputs + 1):
+            self.inputIndexCombinations[order] = torch.tensor(list(comb(inputVariablesList, order)))
+
     # Computes the Taylor decomposition
     def decomposeFunction(self):
+        self.generateInputCombinations()
+        # generate the indices at which finite differences will be computed
+        self.PartitionIndices = []
+        for k in torch.arange(1,self.NumInputs+1,1):  # the indices of the point-pairs at which the function values in the finite difference are computed
+            indices = torch.arange(2**k)
+            self.PartitionIndices.append(torch.split(indices,2))
         self.derivatives = dict()
         # Computes all the derivatives of f w.r.t all combinations of input variables up to order n
         for order in range(1,self.NumInputs+1):
@@ -55,17 +77,20 @@ class boolion():
 
     # Puts together the Taylor terms (product of input offsets from the hypercube center and the derivatives) and
     # sums them up to compute the final output of the function
-    def computeFunctionValueTaylor(self,input):
-        self.decomposeFunction()
+    def computeFunctionValueTaylor(self,input,approxUpto='default'):
         self.inputVariableValues = input - 0.5
         self.inputVariableOffsets = dict()  # all possible combinations of input offsets from the center of the unit hypercube
-        for order in range(1, self.NumInputs + 1):
+        if (approxUpto == 'default') or (approxUpto >= self.NumInputs):
+            MaxOrder = self.NumInputs
+        elif (approxUpto >= 1):
+            MaxOrder = approxUpto
+        for order in range(1, MaxOrder + 1):
             self.inputVariableOffsets[order] = torch.tensor([])
             for inputIndexCombination in self.inputIndexCombinations[order]:
                 inputOffsetProduct = torch.prod(self.inputVariableValues[inputIndexCombination]).reshape(1,)
                 self.inputVariableOffsets[order] = torch.cat((self.inputVariableOffsets[order],inputOffsetProduct))
         self.functionValue = self.OutputBias  # 0th order Taylor term
-        for order in range(1, self.NumInputs + 1):  # higher order Taylor terms
+        for order in range(1, MaxOrder + 1):  # higher order Taylor terms
             self.functionValue += (self.derivatives[order] * self.inputVariableOffsets[order]).sum()
 
     def computeFunctionValueProbabilistic(self, PrInputs):  # required shape of PrInputs = (NumSamples,1,NumInputs)
