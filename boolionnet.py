@@ -11,9 +11,6 @@ from boolion import boolion
 
 class boolionnet():
 
-    # 4) simulation: a) accepts a probability matrix of dim nxs, where s = number of input samples and the number of simulation time steps,
-    #    and returns a probability matrix of the same dimension; b) when states spill beyond [0,1] they should be rounded off.
-
     def __init__(self,inputsList=[],functionsList=[],derivativesFile=''):
         if inputsList == []:
             raise Exception("Please supply a list of inputs")
