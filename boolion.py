@@ -6,6 +6,7 @@ from itertools import combinations as comb
 
 # Possible performance improvements:
 # 1) Rather than treat output bias separately make it a 0th order term in the derivatives dictionary
+# 2) Batch implementation of computeFunctionValueTaylor() and computeFunctionValueProbabilistic()
 
 # This class provides methods for decomposing a Boolean function using the Taylor series and
 # using the series to compute the value of the function for a given input that can assume any value in [0,1]^n

@@ -6,8 +6,10 @@ from boolion import boolion
 
 # Possible performance improvements:
 # 1) Automatic updates of input combinations from just input updates
-# 2) Update() accepts a probability matrix of dim nxs, where s = number of input samples and the number of simulation time steps,
-#    and returns a probability matrix of the same dimension
+# 2) Batch implementation of update()
+
+# This class provides methods for implementing a Boolean function using the Taylor series of the nodes and
+# using the series to update the state of the network
 
 class boolionnet():
 
