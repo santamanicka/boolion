@@ -6,7 +6,8 @@ from itertools import combinations as comb
 
 # Possible performance improvements:
 # 1) Rather than treat output bias separately make it a 0th order term in the derivatives dictionary
-# 2) Batch implementation of computeFunctionValueTaylor() and computeFunctionValueProbabilistic()
+# 2) Batch implementation of computeFunctionValueTaylor() (try to eliminate 'for' loops even for one input sample)
+#    and computeFunctionValueProbabilistic()
 
 # This class provides methods for decomposing a Boolean function using the Taylor series and
 # using the series to compute the value of the function for a given input that can assume any value in [0,1]^n
@@ -76,24 +77,32 @@ class boolion():
                 derivative = self.computeDerivative(variables)
                 self.derivatives[order] = torch.cat((self.derivatives[order], derivative))
 
+    # Computes the Boolean function value using the Taylor expansion.
     # Puts together the Taylor terms (product of input offsets from the hypercube center and the derivatives) and
-    # sums them up to compute the final output of the function
-    def computeFunctionValueTaylor(self,input,approxUpto='default'):
-        self.inputVariableValues = input - 0.5
+    # sums them up to compute the final output of the function.
+    # This method accepts batch inputs with shape (NumSamples,NumInputs).
+    def computeFunctionValueTaylor(self, inputs, approxUpto='default'):
+        if len(inputs.shape) == 1:
+            inputs = inputs.view(1,-1)
+            NumSamples = 1
+        elif len(inputs.shape) > 1:
+            NumSamples = inputs.shape[0]
+        else:
+            raise Exception("Length of input vector should be > 1")
+        self.inputVariableValues = inputs - 0.5
         self.inputVariableOffsets = dict()  # all possible combinations of input offsets from the center of the unit hypercube
         if (approxUpto == 'default') or (approxUpto >= self.NumInputs):
             MaxOrder = self.NumInputs
         elif (approxUpto >= 1):
             MaxOrder = approxUpto
         for order in range(1, MaxOrder + 1):
-            self.inputVariableOffsets[order] = torch.tensor([])
-            for inputIndexCombination in self.inputIndexCombinations[order]:
-                inputOffsetProduct = torch.prod(self.inputVariableValues[inputIndexCombination]).reshape(1,)
-                self.inputVariableOffsets[order] = torch.cat((self.inputVariableOffsets[order],inputOffsetProduct))
+            self.inputVariableOffsets[order] = torch.prod(self.inputVariableValues[:, self.inputIndexCombinations[order]], 2)
         self.functionValue = self.OutputBias  # 0th order Taylor term
         for order in range(1, MaxOrder + 1):  # higher order Taylor terms
-            self.functionValue += (self.derivatives[order] * self.inputVariableOffsets[order]).sum()
+            self.functionValue += (self.derivatives[order] * self.inputVariableOffsets[order]).sum(1)
 
+    # Computes the Boolean function value using the full (unapproximated) probabilistic method.
+    # This method works with batch inputs (NumSamples >= 1).
     def computeFunctionValueProbabilistic(self, PrInputs):  # required shape of PrInputs = (NumSamples,1,NumInputs)
         # Compute the probabilistic LUT: replace 1s and 0s in the original LUT
         # with Pr_x or Pr_y (depending on the column) and 1-Pr_x or 1-Pr_y (depending on the column) respectively

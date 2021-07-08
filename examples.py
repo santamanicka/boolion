@@ -120,7 +120,8 @@ def example1():
 
 # example1()
 
-# example2() is the simplest example that shows how to use the boolion class to compute the output of a Boolean function.
+# example2() is the simplest example that shows how to use the boolion class to compute the output of a Boolean function
+# using boolion.computeFunctionValueTaylor().
 # It generates a random LUT for any number of input variables and then calls the boolion methods to compute the output.
 def example2():
     numInputs = 2
@@ -142,12 +143,32 @@ def example2():
     idx = np.random.choice(range(LUTtoZero.shape[0]),1)[0]  # chooses a random input that goes to 0
     input = LUTtoZero[idx, :]
     bool.computeFunctionValueTaylor(input)
-    print('Function value of input that\'s known to map to 0:', bool.functionValue.item())
+    print('Function value of input that\'s known to map to 0:', bool.functionValue)
 
 # example2()
 
-# An example that demonstrates how to handle tautology and contradiction
+# example2a() is the simplest example that shows how to use the boolion class to compute the output of a Boolean function
+# using boolion.computeFunctionValueTaylorBatch() that can take a batch of inputs (NumSamples >= 1).
+# It generates a random LUT for any number of input variables and then calls the boolion methods to compute the output.
 def example2a():
+    numInputs = 3
+    l = [[0,1] for i in range(numInputs)]
+    fullLUT = np.array(list(product(*l)))
+    allIndices = list(range(fullLUT.shape[0]))
+    r = np.random.choice(range(1,len(allIndices)))
+    indicesToOne = np.random.choice(allIndices,r,replace=False)  # maps an arbitrary set of r LUT rows to 1
+    LUTtoOne = torch.tensor(fullLUT[indicesToOne, :])  # subset of the LUT that goes to 1
+    bool = boolion()  # creates the boolion object
+    bool.loadLUT(LUTtoOne)
+    bool.decomposeFunction()
+    inputs = LUTtoOne  # batch input (every row is an input vector)
+    bool.computeFunctionValueTaylor(inputs)  # computes the output for the given input
+    print('Function value of input that\'s known to map to 1:', bool.functionValue)
+
+# example2a()
+
+# An example that demonstrates how to handle tautology and contradiction
+def example2b():
     numInputs = 2
     l = [[0,1] for i in range(numInputs)]
     fullLUT = np.array(list(product(*l)))
@@ -175,7 +196,7 @@ def example2a():
     output = 1 - bool.functionValue.item()
     print('Function value of input that\'s known to map to 0:', output)
 
-# example2a()
+# example2b()
 
 # example3() examines the derivatives of two NCF (nested canalyzing function) examples provided in
 # Table 1 of Y. Li et al. / Theoretical Computer Science 481 (2013) 24–36
@@ -322,10 +343,82 @@ def example6():
     derivativesFolder = rulesFolder[:-1] + '_derivatives/'
     derivativesFiles = sorted(os.listdir(derivativesFolder))
     bn = boolionnet(inputsList=I,functionsList=F,derivativesFile=derivativesFolder+derivativesFiles[FileNumber])
-    bn.currentState = torch.tensor([rnd.randint(0,1) for i in range(bn.n)])
+    currentState = torch.tensor([rnd.randint(0,1) for i in range(bn.n)])
+    bn.set(currentState)
     print("Initial state = ", bn.currentState)
     bn.update(approxUpto = 1)  # approxUpto is the order of approximation (>=1 and <=n)
     # bn.update()  # approxUpto = 'default' means no approximation
     print("Next state = ", bn.currentState)
 
-example6()
+# example6()
+
+# example7() is the simplest example explaining how to use boolionnet in the batch input (NumSamples > 1)
+def example7():
+    import os
+    import load_database11 as db
+    from boolionnet import boolionnet
+    rulesFolder = "update_rules_cell_collective/"
+    rulesFiles = sorted(os.listdir(rulesFolder))
+    FileNumber = 0  # this is the Apoptosis network
+    (F, I, deg, var, constants) = db.text_to_BN(rulesFolder,rulesFiles[FileNumber])
+    derivativesFolder = rulesFolder[:-1] + '_derivatives/'
+    derivativesFiles = sorted(os.listdir(derivativesFolder))
+    bn = boolionnet(inputsList=I,functionsList=F,derivativesFile=derivativesFolder+derivativesFiles[FileNumber])
+    NumSamples = 2
+    currentState = torch.tensor(np.random.randint(2, size=(NumSamples, bn.n)))
+    bn.set(currentState)
+    print("Initial state = ", bn.currentState)
+    bn.update(approxUpto = 1)  # approxUpto is the order of approximation (>=1 and <=n)
+    # bn.update()  # approxUpto = 'default' means no approximation
+    print("Next state = ", bn.currentState)
+
+# example7()
+
+# example8() compares the outputs of boolionnet and Claus' code for the Apoptosis network. It also shows that
+# boolionnet is about 20 times faster for 1000 samples run for 10 iterations.
+def example8():
+    import os
+    import load_database11 as db
+    from boolionnet import boolionnet
+    import canalizing_function_toolbox_v1_9 as can
+    import time
+    rulesFolder = "update_rules_cell_collective/"
+    rulesFiles = sorted(os.listdir(rulesFolder))
+    FileNumber = 0  # this is the Apoptosis network
+    (F, I, deg, var, constants) = db.text_to_BN(rulesFolder,rulesFiles[FileNumber])
+    derivativesFolder = rulesFolder[:-1] + '_derivatives/'
+    derivativesFiles = sorted(os.listdir(derivativesFolder))
+    NumSamples = 1000
+    NumIters = 10
+    t0 = time.time()
+    bn = boolionnet(inputsList=I, functionsList=F, derivativesFile=derivativesFolder + derivativesFiles[FileNumber])
+    initState = torch.tensor(np.random.randint(2, size=(NumSamples, bn.n)))
+    bn.set(initState)
+    # bn.update(approxUpto = 1)  # approxUpto is the order of approximation (>=1 and <=n)
+    bn.update(iters=NumIters)  # approxUpto = 'default' means no approximation
+    t1 = time.time()
+    print(t1-t0)
+    t0 = time.time()
+    exactFinalState = torch.zeros(NumSamples, bn.n)
+    for sample in range(NumSamples):
+        currentState = initState[sample]
+        for iter in range(NumIters):
+            nextState = can.update(F, I, bn.n, currentState)
+            currentState = nextState
+        exactFinalState[sample] = torch.tensor(nextState)
+    t1 = time.time()
+    print(t1 - t0)
+    Difference = (bn.currentState - exactFinalState).abs().sum()
+    print("Difference = ", Difference)
+
+example8()
+
+
+
+
+
+
+
+
+
+

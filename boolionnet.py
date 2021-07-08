@@ -41,23 +41,35 @@ class boolionnet():
             bias = outputs.sum()/len(outputs)
             self.boolionFuncs[node].OutputBias = bias
         # set a default current state
-        self.currentState = torch.zeros(self.n)
+        self.NumSamples = 1
+        self.currentState = torch.zeros(self.NumSamples,self.n)
+
+    def set(self,state):
+        if len(state.shape) == 1:
+            self.NumSamples = 1
+        elif len(state.shape) == 2:
+            NumSamples = state.shape[0]
+            NumNodes = state.shape[1]
+            if (NumNodes!=self.n) or (NumSamples==0):
+                raise Exception("Number of input states must be at least one and length of the state vector must equal the number of nodes")
+            else:
+                self.NumSamples = NumSamples
+                self.currentState = state.view(self.NumSamples, self.n)
 
     # Updates the current state of the network using the Taylor expansions of the nodes.
-    # If an approximation is used, then it's possible that the updated states spill outside of [0,1], in which case they are rounded to the nearest boundary.
-    def update(self,approxUpto='default'):
+    # If an approximation is used, then it's possible that the updated states spill outside of the interval [0,1],
+    # in which case they are rounded to the nearest boundary.
+    def update(self,iters=1,approxUpto='default'):
         if (approxUpto != 'default'):
             if approxUpto < 0:
                 raise Exception('Inalid approximation order; valid values are either \'default\' or a positive integer')
-        if len(self.currentState) != self.n:
-            raise Exception("Length of initial state vector must equal the number of nodes")
-        else:
-            nextState = torch.FloatTensor([-99]*self.n)
+        for iter in range(iters):
+            nextState = torch.FloatTensor([-99]*self.NumSamples*self.n).view(self.NumSamples,self.n)
             for node in range(self.n):
                 inputVariables = self.inputsList[node]
-                PrInputState = self.currentState[inputVariables]
+                PrInputState = self.currentState[:,inputVariables]
                 self.boolionFuncs[node].computeFunctionValueTaylor(PrInputState,approxUpto=approxUpto)
-                nextState[node] = self.boolionFuncs[node].functionValue
+                nextState[:,node] = self.boolionFuncs[node].functionValue
             self.currentState = nextState
             self.currentState[self.currentState < 0] = 0
             self.currentState[self.currentState > 1] = 1
