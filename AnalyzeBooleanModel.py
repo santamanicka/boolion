@@ -23,17 +23,18 @@ bn = boolionnet(inputsList=I, functionsList=F, derivativesFile=derivativesFolder
 MaxOrder = max(deg)  # max order of the derivatives to be used for analyzing this network
 AnalysisData = dict()
 for order in range(1,MaxOrder+1):
-    finalStates = torch.zeros(2,NumSamples,bn.n)  # index 0 will contain the approximated final state, and index 1 the exact final state
+    initFinalStates = torch.zeros(3,NumSamples,bn.n)  # index 0 will contain the initial state, index 1 the approximated final state, and index 2 the exact final state
     initState = torch.tensor(np.random.randint(2, size=(NumSamples,bn.n)))
     # Compute approximated final state
     bn.set(initState)
+    initFinalStates[0] = bn.currentState
     bn.update(approxUpto=order,iters=NumIters)
-    finalStates[0] = bn.currentState
+    initFinalStates[1] = bn.currentState
     # Compute exact final state
     bn.set(initState)
     bn.update(iters=NumIters)  # approxUpto is set to 'default', meaning no approximation
-    finalStates[1] = bn.currentState
-    AnalysisData[order] = finalStates
+    initFinalStates[2] = bn.currentState
+    AnalysisData[order] = initFinalStates
 
 # Save analysis data file
 filename = './Data/' + rulesFiles[FileNumber].split('.txt')[0] + '_AnalysisData.dat'
