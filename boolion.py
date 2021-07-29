@@ -81,13 +81,13 @@ class boolion():
     # Puts together the Taylor terms (product of input offsets from the hypercube center and the derivatives) and
     # sums them up to compute the final output of the function.
     # This method accepts batch inputs with shape (NumSamples,NumInputs).
-    def computeFunctionValueTaylor(self, inputs, approxUpto='default'):
+    def computeFunctionValueTaylor(self, inputs, approxUpto='default', saveIntermediateOrders=False):
         if len(inputs.shape) == 1:
             inputs = inputs.view(1,-1)
             NumSamples = 1
-        elif len(inputs.shape) > 1:
+        if len(inputs.shape) > 1:
             NumSamples = inputs.shape[0]
-        else:
+        elif len(inputs.shape) == 0:
             raise Exception("Length of input vector should be > 1")
         self.inputVariableValues = inputs - 0.5
         self.inputVariableOffsets = dict()  # all possible combinations of input offsets from the center of the unit hypercube
@@ -95,11 +95,17 @@ class boolion():
             MaxOrder = self.NumInputs
         elif (approxUpto >= 1):
             MaxOrder = approxUpto
+        else:
+            raise Exception("ApproxUpto must be a +ve integer")
         for order in range(1, MaxOrder + 1):
             self.inputVariableOffsets[order] = torch.prod(self.inputVariableValues[:, self.inputIndexCombinations[order]], 2)
         self.functionValue = self.OutputBias  # 0th order Taylor term
+        if saveIntermediateOrders:  # save functionValues for all intermediate orders through approxUpto
+            self.functionValueAllOrders = torch.ones(NumSamples,MaxOrder)*-1  # shape = (NumSamples,MaxOrder)
         for order in range(1, MaxOrder + 1):  # higher order Taylor terms
-            self.functionValue += (self.derivatives[order] * self.inputVariableOffsets[order]).sum(1)
+            self.functionValue += (self.derivatives[order] * self.inputVariableOffsets[order]).sum(1)  # shape = (NumSamples)
+            if saveIntermediateOrders:
+                self.functionValueAllOrders[:,order-1] = self.functionValue
 
     # Computes the Boolean function value using the full (unapproximated) probabilistic method.
     # This method works with batch inputs (NumSamples >= 1).

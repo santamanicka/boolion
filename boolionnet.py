@@ -59,18 +59,30 @@ class boolionnet():
     # Updates the current state of the network using the Taylor expansions of the nodes.
     # If an approximation is used, then it's possible that the updated states spill outside of the interval [0,1],
     # in which case they are rounded to the nearest boundary.
-    def update(self,iters=1,approxUpto='default'):
+    def update(self,iters=1,approxUpto='default',saveIntermediateOrders=False):
         if (approxUpto != 'default'):
             if approxUpto < 0:
                 raise Exception('Inalid approximation order; valid values are either \'default\' or a positive integer')
+        if saveIntermediateOrders:
+            nextStateAllOrders = torch.ones(self.NumSamples,approxUpto,self.n)*-1
         for iter in range(iters):
             nextState = torch.FloatTensor([-99]*self.NumSamples*self.n).view(self.NumSamples,self.n)
             for node in range(self.n):
                 inputVariables = self.inputsList[node]
                 PrInputState = self.currentState[:,inputVariables]
-                self.boolionFuncs[node].computeFunctionValueTaylor(PrInputState,approxUpto=approxUpto)
+                self.boolionFuncs[node].computeFunctionValueTaylor(PrInputState,approxUpto=approxUpto,saveIntermediateOrders=saveIntermediateOrders)
                 nextState[:,node] = self.boolionFuncs[node].functionValue
+                if saveIntermediateOrders and (iter==(iters-1)):
+                    functionValueAllOrders = self.boolionFuncs[node].functionValueAllOrders
+                    MaxOrder = functionValueAllOrders.shape[1]  # max order for a node = its number of inputs
+                    nextStateAllOrders[:,0:MaxOrder,node] = functionValueAllOrders
+                    if approxUpto > MaxOrder:  # function values for orders > MaxOrder is simply the exact value (equal to the value at MaxOrder)
+                        nextStateAllOrders[:,MaxOrder:,node] = nextStateAllOrders[:,MaxOrder-1,node].view(self.NumSamples,1)
             self.currentState = nextState
             self.currentState[self.currentState < 0] = 0
             self.currentState[self.currentState > 1] = 1
+        if saveIntermediateOrders:
+            nextStateAllOrders[nextStateAllOrders < 0] = 0
+            nextStateAllOrders[nextStateAllOrders > 1] = 1
+            self.currentStateAllOrders = nextStateAllOrders  # shape = (NumSamples,approxUpto,n)
 
