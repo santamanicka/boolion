@@ -3,6 +3,8 @@
 import torch
 from torch import tensor
 from boolion import boolion
+import numpy as np
+from itertools import product
 
 # Possible performance improvements:
 # 1) Automatic updates of input combinations from just input updates
@@ -20,26 +22,35 @@ class boolionnet():
             self.inputsList = inputsList
         # if a derivatives file is supplied load it into a list of dictionaries
         if (derivativesFile != '') and (functionsList != []):
-            file = open(derivativesFile, 'r')
-            contents = file.read()
-            lines = contents.splitlines()
-            self.derivativesList = []
-            for line in lines:
-                self.derivativesList.append(eval(line))
+            self.derivativesList = torch.load(derivativesFile)
             self.functionsList = functionsList
-        elif functionsList != []:  # compute derivatives if a file is not supplied
+            self.n = len(self.derivativesList)  # the number of nodes in the network
+            # compute a list of boolion objects, one for each node
+            self.boolionFuncs = [boolion() for node in range(self.n)]
+            for node in range(self.n):
+                self.boolionFuncs[node].loadDerivatives(self.derivativesList[node], self.functionsList[node])
+                self.boolionFuncs[node].generateInputCombinations()
+                outputs = self.functionsList[node]
+                bias = outputs.sum() / len(outputs)
+                self.boolionFuncs[node].OutputBias = bias
+        elif (derivativesFile == '') and (functionsList != []):  # compute derivatives if a file is not supplied
             self.functionsList = functionsList
+            self.n = len(self.functionsList)  # the number of nodes in the network
+            # compute a list of boolion objects, one for each node
+            self.boolionFuncs = [boolion() for node in range(self.n)]
+            for node in range(self.n):
+                NumInputs = len(self.inputsList[node])
+                l = [[0, 1] for i in range(NumInputs)]
+                fullLUT = np.array(list(product(*l)))
+                indicesToOne = np.where(self.functionsList[node] == 1)[0]
+                LUTtoOne = torch.tensor(fullLUT[indicesToOne, :])
+                self.boolionFuncs[node].loadLUT(LUTtoOne)
+                self.boolionFuncs[node].decomposeFunction()
+                outputs = self.functionsList[node]
+                bias = outputs.sum() / len(outputs)
+                self.boolionFuncs[node].OutputBias = bias
         else:
             raise Exception("Please either supply a list of functions or a corresponding file containing the Taylor derivatives")
-        self.n = len(self.derivativesList)  # the number of nodes in the network
-        # compute a list of boolion objects, one for each node
-        self.boolionFuncs = [boolion() for node in range(self.n)]
-        for node in range(self.n):
-            self.boolionFuncs[node].loadDerivatives(self.derivativesList[node],self.functionsList[node])
-            self.boolionFuncs[node].generateInputCombinations()
-            outputs = self.functionsList[node]
-            bias = outputs.sum()/len(outputs)
-            self.boolionFuncs[node].OutputBias = bias
         # set a default current state
         self.NumSamples = 1
         self.currentState = torch.zeros(self.NumSamples,self.n)

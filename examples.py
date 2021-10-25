@@ -2,6 +2,7 @@ import torch
 from itertools import product
 import numpy as np
 from boolion import boolion
+import os
 
 # example0() computes the probability that the output is 1 given the probabilities that the inputs are 1
 # both 'manually' and using the boolion.computeFunctionValueProbabilistic()
@@ -374,6 +375,39 @@ def example7():
 
 # example7()
 
+# examples7a() explains how to check if the derivatives are correct by computing the outputs for the entire LUT
+def example7a():
+    import os
+    import load_database11 as db
+    rulesFolder = "update_rules_cell_collective/"
+    rulesFiles = sorted(os.listdir(rulesFolder))
+    FileNumber = 1
+    (F, I, deg, var, constants) = db.text_to_BN(rulesFolder, rulesFiles[FileNumber])
+    derivativesFolder = rulesFolder[:-1] + '_derivatives/'
+    derivativesFiles = sorted(os.listdir(derivativesFolder))
+    derivativesFile = derivativesFolder + derivativesFiles[FileNumber + 1]
+    file = open(derivativesFile, 'r', encoding='UTF-8')
+    contents = file.read()
+    lines = contents.splitlines()
+    derivativesList = []
+    for line in lines:
+        derivativesList.append(eval(line))
+    n = len(F)
+    for node in range(n):
+        NumInputs = len(I[node])
+        l = [[0, 1] for i in range(NumInputs)]
+        fullLUT = np.array(list(product(*l)))
+        indicesToOne = np.where(F[node] == 1)[0]
+        bool = boolion()
+        LUTtoOne = torch.tensor(fullLUT[indicesToOne, :])
+        bool.loadLUT(LUTtoOne)
+        bool.derivatives = derivativesList[node]
+        bool.generateInputCombinations()
+        # bool.decomposeFunction()  # if you use this, then comment the above two lines
+        input = torch.tensor(fullLUT)
+        bool.computeFunctionValueTaylor(input)
+        print(bool.functionValue)
+
 # example8() compares the outputs of boolionnet and Claus' code for the Apoptosis network. It also shows that
 # boolionnet is about 20 times faster for 1000 samples run for 10 iterations.
 def example8():
@@ -384,14 +418,16 @@ def example8():
     import time
     rulesFolder = "update_rules_cell_collective/"
     rulesFiles = sorted(os.listdir(rulesFolder))
-    FileNumber = 0  # this is the Apoptosis network
+    FileNumber = 1  # this is the Apoptosis network
+    print(rulesFiles[FileNumber])
     (F, I, deg, var, constants) = db.text_to_BN(rulesFolder,rulesFiles[FileNumber])
     derivativesFolder = rulesFolder[:-1] + '_derivatives/'
     derivativesFiles = sorted(os.listdir(derivativesFolder))
-    NumSamples = 1000
-    NumIters = 10
+    NumSamples = 100
+    NumIters = 500
     t0 = time.time()
-    bn = boolionnet(inputsList=I, functionsList=F, derivativesFile=derivativesFolder + derivativesFiles[FileNumber])
+    bn = boolionnet(inputsList=I, functionsList=F, derivativesFile=derivativesFolder + derivativesFiles[FileNumber+1])
+    # bn = boolionnet(inputsList=I, functionsList=F, derivativesFile='')  # an empty derivative file automatically prompts boolion to compute them
     initState = torch.tensor(np.random.randint(2, size=(NumSamples, bn.n)))
     bn.set(initState)
     # bn.update(approxUpto = 1)  # approxUpto is the order of approximation (>=1 and <=n)
@@ -408,10 +444,44 @@ def example8():
         exactFinalState[sample] = torch.tensor(nextState)
     t1 = time.time()
     print(t1 - t0)
-    Difference = (bn.currentState - exactFinalState).abs().sum()
+    Difference = torch.pow((bn.currentState - exactFinalState),2).mean()
     print("Difference = ", Difference)
 
-example8()
+# example8()
+
+def example9():
+    from boolionnet import boolionnet
+    import canalizing_function_toolbox_v1_9 as can
+    NumSamples = 100
+    NumIters = 25
+    # Data source location
+    BioInputsFuncsFolder = "inputs_funcs_bio_models/"
+    BioInputsFuncsFiles = sorted(os.listdir(BioInputsFuncsFolder))
+    BioDerivativesFolder = 'derivatives_bio_models/'
+    # Load network
+    FileNumber = 1  # 0 = Arabidopsis; 1 = B bronchiseptica
+    BioModelFile = BioInputsFuncsFiles[FileNumber]
+    print(BioModelFile)
+    BioModel = np.load(BioInputsFuncsFolder + BioModelFile, allow_pickle=True)
+    I = BioModel['arr_0']
+    F = BioModel['arr_1']
+    BioDerivativesFile = BioDerivativesFolder + BioModelFile.split('_Bio')[0] + '_Bio_derivatives.dat'
+    bn = boolionnet(inputsList=I, functionsList=F, derivativesFile=BioDerivativesFile)
+    initState = torch.tensor(np.random.randint(2, size=(NumSamples, bn.n)))
+    bn.set(initState)
+    bn.update(iters=NumIters,approxUpto=1)  # approxUpto is the order of approximation (>=1 and <=n); 'default' means no approximation
+    exactFinalState = torch.zeros(NumSamples, bn.n)
+    for sample in range(NumSamples):
+        currentState = initState[sample]
+        for iter in range(NumIters):
+            nextState = can.update(F, I, bn.n, currentState)
+            currentState = nextState
+        exactFinalState[sample] = torch.tensor(nextState)
+    Difference = torch.pow((bn.currentState - exactFinalState), 2).mean()
+    print("Difference = ", Difference)
+
+example9()
+
 
 
 
