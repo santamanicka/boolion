@@ -7,11 +7,13 @@ import torch
 from itertools import product
 from boolion import boolion
 
-NumRandomModels = 10  # 100 is the desired number
+NumRandomModels = 100  # 100 is the desired number
+preserveBias = True
 rulesFolder = "rules_bio_models/"
 rulesFiles = sorted(os.listdir(rulesFolder))
 
 for FileNumber in range(len(rulesFiles)):
+    print(FileNumber, rulesFiles[FileNumber])
     (F, I, deg, var, constants) = db.text_to_BN(rulesFolder, rulesFiles[FileNumber])
     bioInputsFuncsFolder = 'inputs_funcs_bio_models/'
     bioInputsFuncsFile = rulesFiles[FileNumber].split('.txt')[0] + '_Bio_inputs_funcs.npz'
@@ -40,10 +42,16 @@ for FileNumber in range(len(rulesFiles)):
             is_all_zeros = True
             is_all_ones = True
             n = len(F[i])
-            while (is_all_zeros == True) or (is_all_ones == True):  # don't allow all ones or all zeros in new rules
-                newRule = np.random.choice(2,n)
-                is_all_zeros = np.all((newRule==0))
-                is_all_ones = np.all((newRule==1))
+            if preserveBias:
+                numones = sum(F[i])
+                oneIndices = np.random.choice(n,numones,replace=False)
+                newRule = np.zeros(n,dtype=np.int)
+                newRule[oneIndices] = 1
+            else:
+                while (is_all_zeros == True) or (is_all_ones == True):  # don't allow all ones or all zeros in new rules
+                    newRule = np.random.choice(2,n)
+                    is_all_zeros = np.all((newRule==0))
+                    is_all_ones = np.all((newRule==1))
             randRules.append(newRule)
         #calculate new rule derivatives
         randderivativesFolder = 'derivatives_random_models/'
