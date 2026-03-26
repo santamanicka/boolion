@@ -2,6 +2,10 @@
 
 A Python library for Taylor series decomposition of Boolean functions and continuous-domain simulation of Boolean networks.
 
+## Paper
+
+> Manicka, S., Johnson, K., Levin, M., & Murrugarra, D. (2023). The nonlinearity of regulation in biological networks. *npj Systems Biology and Applications*, 9, 10.
+
 ## Overview
 
 **Boolion** provides a mathematical framework for analyzing Boolean functions and networks by decomposing them into their multilinear Taylor expansion. This enables:
